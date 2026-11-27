@@ -72,7 +72,7 @@ There is no HTTP→HTTPS redirect (one protocol per port). The Docker healthchec
 ## Certificates (self-signed CA, e.g. migrated from mkcert)
 Tab **Certyfikaty** (requires Settings login). Data lives in `DATA_DIR/certs` (private keys `0600`).
 - **Root CA**: upload mkcert's `rootCA.pem` (+ `rootCA-key.pem` to issue new certs) or create a new CA in the app; optional passphrase on the CA key. Download as PEM/`.crt`, or `.mobileconfig` for iOS/macOS.
-- **Certificates**: upload existing ones (cert + optional key), generate new ones (DNS/IP SANs, ECDSA P-256, max 398 days), renew (new key; previous version kept for *Cofnij*), delete. Each shows expiry, days left, status (ok / expiring / expired) and whether it chains to the installed CA.
+- **Certificates**: upload existing ones (cert + optional key), generate new ones (DNS/IP SANs, ECDSA P-256, default set in Settings → Certyfikaty, max 825 days), renew (new key; previous version kept for *Cofnij*), delete. Each shows expiry, days left, status (ok / expiring / expired) and whether it chains to the installed CA.
 - **Export**: PEM, fullchain, private key, PKCS#12; **Użyj dla UI** installs a cert as this app's HTTPS certificate (restart needed).
 - **Monitoring**: list `host:port` endpoints in Settings → Certyfikaty; checked every 6 h (and on demand) — shows the certificate actually served, CA trust and name match. Expiring certs/CA/endpoints trigger a webhook event `cert_expiring` (once per level change). Optional **auto-renew** (only when the CA key has no passphrase).
 - **Suggestions**: names and IPs of known hosts from the integrations, one click to prefill the generator. All actions are written to an audit log.

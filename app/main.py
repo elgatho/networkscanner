@@ -597,7 +597,7 @@ class CertGenIn(BaseModel):
     name: str
     dns: list[str] = []
     ips: list[str] = []
-    days: int = certs.DEFAULT_LEAF_DAYS
+    days: int | None = None  # None = setting 'cert_validity_days'
     passphrase: str | None = None
     overwrite: bool = False
 
@@ -692,13 +692,14 @@ def certs_import(body: CertImportIn):
 
 
 @app.post("/api/certs/generate", dependencies=_CA)
-def certs_generate(body: CertGenIn):
-    return _cert_call(certs.generate, body.name, body.dns, body.ips, body.days, body.passphrase, body.overwrite)
+def certs_generate(body: CertGenIn, s=Depends(session)):
+    return _cert_call(certs.generate, body.name, body.dns, body.ips, body.days or cert_monitor.validity_days(db.get_settings(s)), body.passphrase, body.overwrite)
 
 
 @app.post("/api/certs/{name}/renew", dependencies=_CA)
 def certs_renew(name: str, body: CertRenewIn, s=Depends(session)):
-    return _cert_call(certs.renew, name, body.days, body.passphrase, _cert_warn(s))
+    st = db.get_settings(s)
+    return _cert_call(certs.renew, name, body.days or cert_monitor.validity_days(st), body.passphrase, cert_monitor.warn_days(st))
 
 
 @app.post("/api/certs/{name}/rollback", dependencies=_CA)

@@ -32,7 +32,7 @@ from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 WARN_DAYS = 30
-MAX_LEAF_DAYS = 398  # browsers reject longer-lived TLS server certificates
+MAX_LEAF_DAYS = 825  # Apple's limit for certificates of user-installed CAs (mkcert default); public browsers/CAs: 398
 DEFAULT_LEAF_DAYS = 397
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 DNS_RE = re.compile(r"^(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
@@ -423,8 +423,7 @@ def renew(name: str, days: int | None = None, passphrase: str | None = None, war
     for n in _san_names(cert):
         (ips if _is_ip(n) else dns).append(n)
     if days is None:
-        span = (cert.not_valid_after_utc - cert.not_valid_before_utc).days
-        days = min(MAX_LEAF_DAYS, max(span, DEFAULT_LEAF_DAYS))  # short-lived certs would otherwise stay 'expiring' forever
+        days = DEFAULT_LEAF_DAYS
     return generate(name, dns, ips, days, passphrase, overwrite=True, _action="renew")
 
 
@@ -494,14 +493,14 @@ def expiring(warn: int = WARN_DAYS) -> list[dict]:
     return items
 
 
-def auto_renew(warn: int = WARN_DAYS, passphrase: str | None = None) -> dict:
+def auto_renew(warn: int = WARN_DAYS, passphrase: str | None = None, days: int | None = None) -> dict:
     """Renew every renewable certificate that is expiring/expired. Returns {renewed: [...], failed: {name: reason}}."""
     out = {"renewed": [], "failed": {}}
     for c in list_certs(warn):
         if c.get("status") not in ("expiring", "expired") or not c.get("can_renew"):
             continue
         try:
-            renew(c["name"], passphrase=passphrase, warn=warn)
+            renew(c["name"], days=days, passphrase=passphrase, warn=warn)
             out["renewed"].append(c["name"])
         except ValueError as e:
             out["failed"][c["name"]] = str(e)

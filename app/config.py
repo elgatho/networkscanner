@@ -70,6 +70,7 @@ DEFAULTS = {
     "webhook_verify_tls": True,
     "cert_alerts": True,          # webhook alert when a certificate (or the CA) is about to expire
     "cert_alert_days": 30,
+    "cert_validity_days": 397,    # default validity of newly generated / renewed certificates (1-825)
     "cert_auto_renew": False,     # renew expiring leaf certs automatically (needs CA key without passphrase)
     "cert_endpoints": "",         # host:port per line - live TLS endpoints to check every few hours
     "discovery_interval": 15,

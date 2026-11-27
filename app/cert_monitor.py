@@ -20,6 +20,10 @@ def warn_days(st) -> int:
     return max(1, min(365, int(st.get("cert_alert_days") or certs.WARN_DAYS)))
 
 
+def validity_days(st) -> int:
+    return max(1, min(certs.MAX_LEAF_DAYS, int(st.get("cert_validity_days") or certs.DEFAULT_LEAF_DAYS)))
+
+
 def run() -> dict:
     """Probe endpoints (result cached in meta 'cert_probes'), then renew expiring certificates if enabled."""
     with db.SessionLocal() as s:
@@ -31,7 +35,7 @@ def run() -> dict:
         if st.get("cert_auto_renew"):
             ca = certs.ca_status(warn)
             if ca.get("can_issue") and not ca.get("encrypted"):
-                renewed = certs.auto_renew(warn)
+                renewed = certs.auto_renew(warn, days=validity_days(st))
                 if renewed["renewed"]:  # the served certificate may have changed: check endpoints again
                     db.meta_set(s, "cert_probes", certs.probe_all(st.get("cert_endpoints", ""), warn))
             else:
