@@ -72,7 +72,10 @@ def collect(s, st):
             if name not in prev_down:
                 err = next(x.error for x in s.scalars(select(SourceStatus)) if x.source == name)
                 out.append(make_payload("source_down", f"Source down: {name}", err))
-    return out, {"event": last, "conflicts": now_conf, "down": down}
+    from . import cert_monitor
+    cert_payloads, cert_state = cert_monitor.alerts(s, st)
+    out.extend(cert_payloads)
+    return out, {"event": last, "conflicts": now_conf, "down": down, "certs": cert_state}
 
 
 def run():
@@ -98,4 +101,5 @@ def run():
         db.meta_set(s, "notify_event_id", cur["event"])
         db.meta_set(s, "notify_conflicts", cur["conflicts"])
         db.meta_set(s, "notify_down", cur["down"])
+        db.meta_set(s, "notify_certs", cur["certs"])
         return sent

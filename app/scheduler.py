@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 import logging
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
@@ -42,6 +43,8 @@ def reschedule():
             sched.add_job(job_source, "interval", minutes=max(1, st[f"{name}_interval"]), args=[name], id=name)
     sched.add_job(job_discovery_all, "interval", minutes=max(1, st["discovery_interval"]), id="discovery")
     sched.add_job(job_notify, "interval", minutes=1, id="notify")
+    sched.add_job(job_certs, "interval", hours=6, id="certs",
+                  next_run_time=datetime.now(timezone.utc) + timedelta(seconds=60))
     for sn in subs:
         sched.add_job(job_scan, "interval", minutes=max(5, sn.scan_interval or st["full_scan_interval"]),
                       args=[sn.id, "full"], id=f"full-{sn.id}")
@@ -50,3 +53,8 @@ def reschedule():
 async def job_notify():
     from . import notifier
     await _in_thread(notifier.run)
+
+
+async def job_certs():
+    from . import cert_monitor
+    await _in_thread(cert_monitor.run)

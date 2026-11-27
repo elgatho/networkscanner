@@ -68,6 +68,10 @@ DEFAULTS = {
     "webhook_auth_header": "",   # e.g. "Bearer xyz" or "Basic ..."
     "webhook_events": "new_host,mac_changed,ip_changed,conflict,source_down",
     "webhook_verify_tls": True,
+    "cert_alerts": True,          # webhook alert when a certificate (or the CA) is about to expire
+    "cert_alert_days": 30,
+    "cert_auto_renew": False,     # renew expiring leaf certs automatically (needs CA key without passphrase)
+    "cert_endpoints": "",         # host:port per line - live TLS endpoints to check every few hours
     "discovery_interval": 15,
     "full_scan_interval": 60,
     "reverse_dns": True,

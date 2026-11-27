@@ -69,6 +69,14 @@ Environment variable `HTTPS` (in `.env` or compose):
 
 There is no HTTP→HTTPS redirect (one protocol per port). The Docker healthcheck follows the same switch.
 
+## Certificates (self-signed CA, e.g. migrated from mkcert)
+Tab **Certyfikaty** (requires Settings login). Data lives in `DATA_DIR/certs` (private keys `0600`).
+- **Root CA**: upload mkcert's `rootCA.pem` (+ `rootCA-key.pem` to issue new certs) or create a new CA in the app; optional passphrase on the CA key. Download as PEM/`.crt`, or `.mobileconfig` for iOS/macOS.
+- **Certificates**: upload existing ones (cert + optional key), generate new ones (DNS/IP SANs, ECDSA P-256, max 398 days), renew (new key; previous version kept for *Cofnij*), delete. Each shows expiry, days left, status (ok / expiring / expired) and whether it chains to the installed CA.
+- **Export**: PEM, fullchain, private key, PKCS#12; **Użyj dla UI** installs a cert as this app's HTTPS certificate (restart needed).
+- **Monitoring**: list `host:port` endpoints in Settings → Certyfikaty; checked every 6 h (and on demand) — shows the certificate actually served, CA trust and name match. Expiring certs/CA/endpoints trigger a webhook event `cert_expiring` (once per level change). Optional **auto-renew** (only when the CA key has no passphrase).
+- **Suggestions**: names and IPs of known hosts from the integrations, one click to prefill the generator. All actions are written to an audit log.
+
 ## Settings password, conflicts, webhook, CSV
 - **Settings password**: Settings (and `/api/settings`, `/api/test/*`, `/api/records`) require login once a password is set. Set it in Settings → *Settings password*, or fix it with `SETTINGS_PASSWORD` in `.env` (then it cannot be changed in the UI). Until one is set the page is open — set it on first run. Stored as PBKDF2-SHA256 hash; session cookie is HttpOnly/SameSite=Strict (12 h); 5 failed logins → 5 min lock. Use HTTPS (above) or a reverse proxy if the network is not trusted.
 - **Silencing conflicts**: click *Ignore* next to a conflict on the dashboard (creates a rule for that IP; removable in Settings). Containers in `host` network mode no longer cause conflicts (option *Ignore conflicts caused by host-network containers*).
@@ -79,5 +87,5 @@ There is no HTTP→HTTPS redirect (one protocol per port). The Docker healthchec
 `pip install -r requirements.txt pytest && pytest -q`
 
 ## Verification status
-Verified: unit tests (54 pass, including the HTTPS certificate checks and the `HTTPS` switch); real full scan of a /24 (52 hosts found, first-free computed); API and UI served; the screenshots above were taken from a local run with demo data.
+Verified: unit tests (71 pass, including the certificate module, including the HTTPS certificate checks and the `HTTPS` switch); real full scan of a /24 (52 hosts found, first-free computed); API and UI served; the screenshots above were taken from a local run with demo data.
 **Not verified** (no credentials / no Docker access in the build environment): OPNsense and UniFi against live servers (tested only against recorded-shape HTTP responses), webhook delivery to a real receiver, Dockhand and Proxmox against live servers, ESPHome native API, arp-scan, Docker image build, container restart persistence (persistence is unit-tested at DB level), and HTTPS served by the running container with a real certificate. Run these on your side with *Test connection* and by opening the UI over HTTPS.

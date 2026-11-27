@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 
 import csv
 import io
-from . import auth as authmod, config, icons, notifier, database as db, device_discovery as dd, ip_manager as ipm, scheduler, services, tls
+from . import auth as authmod, cert_monitor, certs, config, icons, notifier, database as db, device_discovery as dd, ip_manager as ipm, scheduler, services, tls
 from .database import ConflictRule, Event, Reservation, ScanResult, ScanRun, SourceRecord, SourceStatus, Subnet
 from .util import iso, norm_ip, norm_mac
 
@@ -566,6 +566,163 @@ def export_csv(q: str = "", subnet: str = "", vlan: str = "", status: str = "", 
 
 app.mount("/assets", StaticFiles(directory=STATIC), name="assets")
 app.mount("/icons", StaticFiles(directory=icons.ICON_DIR), name="icons")  # cached tile icons
+
+
+# ---- certificates (self-signed CA + issued certs)
+class CaImportIn(BaseModel):
+    cert: str
+    key: str | None = None
+    passphrase: str | None = None
+
+
+class CaCreateIn(BaseModel):
+    common_name: str = "Home Lab Root CA"
+    days: int = 3650
+    passphrase: str | None = None
+
+
+class CaPassIn(BaseModel):
+    old: str | None = None
+    new: str | None = None
+
+
+class CertImportIn(BaseModel):
+    name: str
+    cert: str
+    key: str | None = None
+    passphrase: str | None = None
+
+
+class CertGenIn(BaseModel):
+    name: str
+    dns: list[str] = []
+    ips: list[str] = []
+    days: int = certs.DEFAULT_LEAF_DAYS
+    passphrase: str | None = None
+    overwrite: bool = False
+
+
+class CertRenewIn(BaseModel):
+    days: int | None = None
+    passphrase: str | None = None
+
+
+class CertExportIn(BaseModel):
+    fmt: str = "pem"
+    password: str | None = None
+
+
+class ProbeIn(BaseModel):
+    endpoints: str
+
+
+def _cert_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except FileNotFoundError as e:
+        raise HTTPException(404, f"Nie znaleziono: {e}")
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+def _cert_warn(s):
+    return cert_monitor.warn_days(db.get_settings(s))
+
+
+_CA = [Depends(need_settings_auth)]
+
+
+@app.get("/api/certs", dependencies=_CA)
+def certs_list(s=Depends(session)):
+    w = _cert_warn(s)
+    return {"ca": certs.ca_status(w), "certs": certs.list_certs(w), "warn_days": w,
+            "probes": db.meta_get(s, "cert_probes", []) or []}
+
+
+@app.post("/api/certs/ca/import", dependencies=_CA)
+def certs_ca_import(body: CaImportIn):
+    return _cert_call(certs.import_ca, body.cert, body.key, body.passphrase)
+
+
+@app.post("/api/certs/ca/create", dependencies=_CA)
+def certs_ca_create(body: CaCreateIn):
+    return _cert_call(certs.create_ca, body.common_name, body.days, body.passphrase)
+
+
+@app.post("/api/certs/ca/passphrase", dependencies=_CA)
+def certs_ca_pass(body: CaPassIn):
+    return _cert_call(certs.change_ca_passphrase, body.old, body.new)
+
+
+@app.delete("/api/certs/ca", dependencies=_CA)
+def certs_ca_delete():
+    return certs.remove_ca()
+
+
+@app.get("/api/certs/ca/download", dependencies=_CA)
+def certs_ca_download(fmt: str = "pem"):
+    if fmt == "mobileconfig":
+        data, fn, mt = _cert_call(certs.ca_mobileconfig), "root-ca.mobileconfig", "application/x-apple-aspen-config"
+    elif fmt in ("pem", "crt"):
+        data, fn, mt = _cert_call(certs.ca_pem), f"root-ca.{fmt}", "application/x-pem-file"
+    else:
+        raise HTTPException(422, "fmt: pem, crt, mobileconfig")
+    return Response(data, media_type=mt, headers={"Content-Disposition": f'attachment; filename="{fn}"'})
+
+
+@app.get("/api/certs/suggestions", dependencies=_CA)
+def certs_suggestions(s=Depends(session)):
+    return cert_monitor.suggestions(s)
+
+
+@app.get("/api/certs/audit", dependencies=_CA)
+def certs_audit(limit: int = 100):
+    return certs.read_audit(max(1, min(limit, 1000)))
+
+
+@app.post("/api/certs/probe", dependencies=_CA)
+def certs_probe(body: ProbeIn, s=Depends(session)):
+    res = _cert_call(certs.probe_all, body.endpoints, _cert_warn(s))
+    return res
+
+
+@app.post("/api/certs/import", dependencies=_CA)
+def certs_import(body: CertImportIn):
+    return _cert_call(certs.import_cert, body.name, body.cert, body.key, body.passphrase)
+
+
+@app.post("/api/certs/generate", dependencies=_CA)
+def certs_generate(body: CertGenIn):
+    return _cert_call(certs.generate, body.name, body.dns, body.ips, body.days, body.passphrase, body.overwrite)
+
+
+@app.post("/api/certs/{name}/renew", dependencies=_CA)
+def certs_renew(name: str, body: CertRenewIn, s=Depends(session)):
+    return _cert_call(certs.renew, name, body.days, body.passphrase, _cert_warn(s))
+
+
+@app.post("/api/certs/{name}/rollback", dependencies=_CA)
+def certs_rollback(name: str):
+    return _cert_call(certs.rollback, name)
+
+
+@app.post("/api/certs/{name}/export", dependencies=_CA)
+def certs_export(name: str, body: CertExportIn):
+    data, fn, mt = _cert_call(certs.export_cert, name, body.fmt, body.password)
+    return Response(data, media_type=mt, headers={"Content-Disposition": f'attachment; filename="{fn}"'})
+
+
+@app.post("/api/certs/{name}/use-https", dependencies=_CA)
+def certs_use_https(name: str):
+    chain, _, _ = _cert_call(certs.export_cert, name, "fullchain")
+    key, _, _ = _cert_call(certs.export_cert, name, "key")
+    return _cert_call(tls.save, chain.decode(), key.decode())
+
+
+@app.delete("/api/certs/{name}", dependencies=_CA)
+def certs_delete(name: str):
+    _cert_call(certs.delete_cert, name)
+    return {"ok": True}
 
 
 @app.get("/")
