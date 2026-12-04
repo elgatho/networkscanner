@@ -307,8 +307,20 @@ def sync_links(s, st: dict | None = None, refresh: bool = False) -> set[str]:
             s.add(ServiceLink(key=key, auto=auto, override={}, seen_at=now))
         else:
             row.auto = auto
+    current = set(groups) | set(pgroups)
+    # Drop tiles of containers/guests that are gone from their source. Skipped while a source has no
+    # records at all (e.g. not synced yet or temporarily unreachable) so a hiccup cannot wipe hand edits.
+    for key, row in rows.items():
+        if key.startswith(CUSTOM_PREFIX) or key in current:
+            continue
+        is_pve = key.startswith("proxmox|")
+        if (pgroups if is_pve else groups):
+            s.delete(row)
+            use = s.get(ServiceUse, key)
+            if use is not None:
+                s.delete(use)
     s.commit()
-    return set(groups) | set(pgroups)
+    return current
 
 
 def _icon_value(v: str) -> str:
